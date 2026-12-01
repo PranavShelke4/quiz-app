@@ -30,6 +30,7 @@ interface CompInfo {
   durationDays: number;
   /** Days <= this have opened and are locked (only corrections allowed). */
   lockedThroughDay: number;
+  currentDay?: number | null;
   pointsPerCorrectAnswer: number;
 }
 
@@ -235,8 +236,8 @@ export function QuestionManager({ comp, questions }: { comp: CompInfo; questions
                           <>
                             {vi === 0 && (
                               <>
-                                <Button variant="ghost" size="icon" aria-label={`Move day ${day} earlier`} title="Swap with the previous day (all versions)" disabled={day === 1 || isLocked(day - 1)} onClick={() => swap(q, byDay.get(day - 1)?.[0])}><ArrowUp /></Button>
-                                <Button variant="ghost" size="icon" aria-label={`Move day ${day} later`} title="Swap with the next day (all versions)" disabled={day === comp.durationDays} onClick={() => swap(q, byDay.get(day + 1)?.[0])}><ArrowDown /></Button>
+                                <Button variant="ghost" size="icon" aria-label={`Move day ${day} earlier`} title="Swap with the previous day (all versions)" disabled={day === 1 || isLocked(day - 1) || day === comp.currentDay} onClick={() => swap(q, byDay.get(day - 1)?.[0])}><ArrowUp /></Button>
+                                <Button variant="ghost" size="icon" aria-label={`Move day ${day} later`} title="Swap with the next day (all versions)" disabled={day === comp.durationDays || day === comp.currentDay} onClick={() => swap(q, byDay.get(day + 1)?.[0])}><ArrowDown /></Button>
                               </>
                             )}
                             <Button variant="ghost" size="icon" aria-label={`Edit day ${day}`} onClick={() => setEditor({ id: q.id, draft: { dayNumber: q.dayNumber, questionText: q.questionText, explanation: q.explanation, category: q.category, points: q.points, options: q.options as Draft["options"], correctOptionIds: keyOf(q), difficulty: q.difficulty as Draft["difficulty"], status: q.status as Draft["status"] } })}><Pencil /></Button>
@@ -345,6 +346,7 @@ function QuestionEditor({
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const days = editor.id ? [...new Set([editor.draft.dayNumber, ...openDays])].sort((a, b) => a - b) : openDays;
+  const isTodayEdit = Boolean(editor.id && comp.currentDay === editor.draft.dayNumber);
   const existing = (day: number) => (versionCounts.get(day) ?? 0) - (editor.id && day === editor.draft.dayNumber ? 1 : 0);
 
   const setOptions = (options: Draft["options"], correctOptionIds: OptionId[]) => setD({ ...d, options, correctOptionIds });
@@ -400,14 +402,19 @@ function QuestionEditor({
     >
       <div className="space-y-4">
         {formError && <Alert tone="danger">{formError}</Alert>}
+        {isTodayEdit && (
+          <Alert tone="info">
+            You are editing today&apos;s question. Changing the correct answer or points will automatically recalculate any answers already submitted today.
+          </Alert>
+        )}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Field
             id="q-day"
             label="Day"
             error={errors.dayNumber}
-            hint={existing(d.dayNumber) > 0 ? `Adds version ${existing(d.dayNumber) + 1} — each participant gets one version. Keep versions similar in difficulty and points.` : undefined}
+            hint={isTodayEdit ? "Today's question stays on today's day." : existing(d.dayNumber) > 0 ? `Adds version ${existing(d.dayNumber) + 1} — each participant gets one version. Keep versions similar in difficulty and points.` : undefined}
           >
-            <Select id="q-day" value={d.dayNumber} onChange={(e) => setD({ ...d, dayNumber: Number(e.target.value) })}>
+            <Select id="q-day" value={d.dayNumber} disabled={isTodayEdit} onChange={(e) => setD({ ...d, dayNumber: Number(e.target.value) })}>
               {days.map((n) => (
                 <option key={n} value={n}>
                   Day {n}

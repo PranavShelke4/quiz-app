@@ -336,7 +336,7 @@ export async function createCompetition(input: CompetitionInput, actor: Actor): 
 }
 
 /** Fields that may change after the competition has started. */
-const SAFE_AFTER_START = new Set(["holidayRule", "customHolidays", "questionMode", "name", "category", "description", "rules", "ruleSections", "antiCheat", "leaderboardRevealMode", "leaderboardRevealLocalDateTime", "registrationOpen", "registrationCloseLocalDate"]);
+const SAFE_AFTER_START = new Set(["durationDays", "holidayRule", "customHolidays", "questionMode", "name", "category", "description", "rules", "ruleSections", "antiCheat", "leaderboardRevealMode", "leaderboardRevealLocalDateTime", "registrationOpen", "registrationCloseLocalDate"]);
 
 export async function updateCompetition(id: string, input: Partial<CompetitionInput>, actor: Actor): Promise<ICompetition> {
   await connectDb();
@@ -347,7 +347,7 @@ export async function updateCompetition(id: string, input: Partial<CompetitionIn
   if (started) {
     const blocked = Object.keys(input).filter((k) => input[k as keyof CompetitionInput] !== undefined && !SAFE_AFTER_START.has(k));
     if (blocked.length) {
-      throw new AppError("COMPETITION_LOCKED", "Dates, time zone, duration and scoring can't change after the competition starts. Use a correction instead.", { fields: blocked });
+      throw new AppError("COMPETITION_LOCKED", "Start date, daily times, time zone and scoring can't change after the competition starts.", { fields: blocked });
     }
   }
 
@@ -386,13 +386,13 @@ export async function updateCompetition(id: string, input: Partial<CompetitionIn
   };
   const doc = buildDoc(merged);
 
+  const at = now();
   // A running competition may change its holidays only if no day that has already opened
   // moves: opened days keep their dates; only later days shift.
   const holidayChanged =
     (comp.holidayRule ?? "NONE") !== doc.holidayRule ||
     [...(comp.customHolidays ?? [])].sort().join() !== doc.customHolidays.join();
   if (started && holidayChanged) {
-    const at = now();
     const next = { ...comp, holidayRule: doc.holidayRule, customHolidays: doc.customHolidays };
     for (let d = 1; d <= comp.durationDays; d++) {
       const before = getDayWindow(comp, d);
@@ -405,16 +405,43 @@ export async function updateCompetition(id: string, input: Partial<CompetitionIn
     }
   }
 
-  if (!started) {
-    const outOfRange = await Question.countDocuments({ competitionId: comp._id, dayNumber: { $gt: merged.durationDays } });
-    if (outOfRange) {
-      throw new AppError("VALIDATION_ERROR", `${outOfRange} question(s) are scheduled beyond the new duration. Move or delete them first.`);
+  if (started && merged.durationDays < comp.durationDays) {
+    for (let d = merged.durationDays + 1; d <= comp.durationDays; d++) {
+      if (getDayWindow(comp, d).opensAt.getTime() <= at.getTime()) {
+        throw new AppError("COMPETITION_LOCKED", `Day ${d} has already opened, so duration can't be reduced below ${d} days.`, {
+          fields: ["durationDays"],
+        });
+      }
     }
-    if (comp.status === "SCHEDULED") await assertNoOverlap(doc.startDate, doc.endDate, comp._id);
   }
 
-  await Competition.updateOne({ _id: comp._id }, { $set: doc });
-  if (!started || holidayChanged) await resyncQuestionSchedule({ ...comp, ...doc });
+  const outOfRange = await Question.countDocuments({ competitionId: comp._id, dayNumber: { $gt: merged.durationDays } });
+  if (outOfRange) {
+    throw new AppError("VALIDATION_ERROR", `${outOfRange} question(s) are scheduled beyond the new duration. Move or delete them first.`, {
+      fields: { durationDays: [`${outOfRange} question(s) exist after day ${merged.durationDays}`] },
+    });
+  }
+
+  const scheduleChanged = doc.startDate.getTime() !== comp.startDate.getTime() || doc.endDate.getTime() !== comp.endDate.getTime();
+  if (PUBLISHED_STATUSES.includes(comp.status as (typeof PUBLISHED_STATUSES)[number]) && (!started || scheduleChanged)) {
+    await assertNoOverlap(doc.startDate, doc.endDate, comp._id);
+  }
+
+  const nextClock = clockFor({ ...comp, ...doc }, at);
+  const reopenFields =
+    nextClock.phase !== "ENDED" && (comp.status === "COMPLETED" || comp.finalizedAt || comp.leaderboardRevealed)
+      ? {
+          status: nextClock.phase === "ACTIVE" ? ("ACTIVE" as const) : ("SCHEDULED" as const),
+          completedAt: null,
+          finalizedAt: null,
+          leaderboardRevealed: false,
+          leaderboardRevealedAt: null,
+          leaderboardRevealOverridden: false,
+        }
+      : {};
+
+  await Competition.updateOne({ _id: comp._id }, { $set: { ...doc, ...reopenFields } });
+  if (!started || holidayChanged || merged.durationDays !== comp.durationDays) await resyncQuestionSchedule({ ...comp, ...doc });
   await recordAudit({ adminId: actor.userId, action: "COMPETITION_UPDATED", targetType: "Competition", targetId: comp._id, metadata: { changed: Object.keys(input) }, meta: actor.meta });
   return getCompetitionById(comp._id);
 }

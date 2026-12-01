@@ -21,6 +21,7 @@ import type { ICompetition } from "@/models/Competition";
 import { DailyAnswer } from "@/models/DailyAnswer";
 import { MAX_VARIANTS_PER_DAY } from "@/lib/quiz/pools";
 import { Question, type IQuestion } from "@/models/Question";
+import { QuizAttempt } from "@/models/QuizAttempt";
 import { recordAudit } from "@/services/audit.service";
 import { clockFor, getCompetitionById } from "@/services/competition.service";
 import { finalizeCompetition } from "@/services/leaderboard.service";
@@ -52,8 +53,8 @@ export type AdminQuestionDTO = ReturnType<typeof toAdminQuestion>;
 
 /**
  * A question is locked once its day has opened (participants may have seen it)
- * or the competition is no longer a draft/scheduled one. Locked questions can only
- * change through the audited correction workflow.
+ * or the competition is no longer a draft/scheduled one. Locked questions can still
+ * use the audited correction workflow, and today's question can be edited directly.
  */
 export function isQuestionLocked(comp: ICompetition, dayNumber: number, at: Date = now()): boolean {
   if (comp.status === "COMPLETED" || comp.status === "ARCHIVED") return true;
@@ -61,6 +62,63 @@ export function isQuestionLocked(comp: ICompetition, dayNumber: number, at: Date
   if (comp.questionMode === "RANDOM") return getDayAccess(comp, 1, at) !== "UPCOMING";
   if (dayNumber > comp.durationDays) return false;
   return getDayAccess(comp, dayNumber, at) !== "UPCOMING";
+}
+
+/** True when `dayNumber` is the active day today in DAILY mode (not completed/archived). */
+export function isCurrentCompetitionDay(comp: ICompetition, dayNumber: number, at: Date = now()): boolean {
+  if (comp.status === "COMPLETED" || comp.status === "ARCHIVED") return false;
+  if ((comp.questionMode ?? "DAILY") === "RANDOM") return false;
+  const clock = clockFor(comp, at);
+  return clock.phase === "ACTIVE" && clock.currentDay === dayNumber;
+}
+
+/** True when an admin can directly create, edit, or publish a question for `dayNumber`. */
+export function canEditQuestion(comp: ICompetition, dayNumber: number, at: Date = now()): boolean {
+  return !isQuestionLocked(comp, dayNumber, at) || isCurrentCompetitionDay(comp, dayNumber, at);
+}
+
+async function applyAnswerRescore(
+  comp: ICompetition,
+  questionId: Types.ObjectId,
+  correctOptionIds: OptionId[],
+  questionPoints: number | null,
+  at: Date,
+  session: ClientSession,
+): Promise<{ affectedAnswers: number; affectedUsers: Types.ObjectId[] }> {
+  const answers = await DailyAnswer.find({ questionId, status: "ANSWERED" })
+    .select("_id userId selectedOptionId selectedOptionIds")
+    .session(session)
+    .lean();
+  if (!answers.length) return { affectedAnswers: 0, affectedUsers: [] };
+  await DailyAnswer.bulkWrite(
+    answers.map((a) => {
+      const { isCorrect, score } = scoreAnswer({
+        selectedOptionId: a.selectedOptionId,
+        selectedOptionIds: a.selectedOptionIds,
+        correctOptionIds,
+        questionPoints,
+        config: comp.scoring,
+      });
+      return { updateOne: { filter: { _id: a._id }, update: { $set: { isCorrect, score, correctedAt: at } } } };
+    }),
+    { session },
+  );
+  const affectedUsers = [...new Set(answers.map((a) => String(a.userId)))].map((id) => new Types.ObjectId(id));
+  return { affectedAnswers: answers.length, affectedUsers };
+}
+
+async function syncStartedAttemptOptions(questionId: Types.ObjectId, newOptionIds: OptionId[], session: ClientSession) {
+  const attempts = await QuizAttempt.find({ questionId, status: "STARTED" }).select("_id optionOrder").session(session).lean();
+  if (!attempts.length) return;
+  const valid = new Set<OptionId>(newOptionIds);
+  const ops = attempts.flatMap((a) => {
+    const kept = a.optionOrder.filter((id) => valid.has(id));
+    const missing = newOptionIds.filter((id) => !kept.includes(id));
+    const nextOrder = [...kept, ...missing];
+    if (nextOrder.join() === a.optionOrder.join()) return [];
+    return [{ updateOne: { filter: { _id: a._id }, update: { $set: { optionOrder: nextOrder } } } }];
+  });
+  if (ops.length) await QuizAttempt.bulkWrite(ops, { session });
 }
 
 /**
@@ -134,7 +192,7 @@ export async function createQuestion(input: QuestionInput & { status: "DRAFT" | 
   const comp = await getCompetitionById(input.competitionId);
   if (comp.status === "ARCHIVED" || comp.status === "COMPLETED") throw new AppError("COMPETITION_LOCKED");
   assertDayInRange(comp, input.dayNumber);
-  if (isQuestionLocked(comp, input.dayNumber)) throw new AppError("QUESTION_LOCKED", "That day has already opened.");
+  if (!canEditQuestion(comp, input.dayNumber)) throw new AppError("QUESTION_LOCKED", "That day has already closed.");
   try {
     // A day that already has a question gets another version (question pool).
     const variant = await nextVariant(comp._id, input.dayNumber);
@@ -161,28 +219,59 @@ export async function updateQuestion(id: string, input: Partial<Omit<QuestionInp
   await connectDb();
   const q = await getQuestion(id);
   const comp = await getCompetitionById(q.competitionId);
-  if (isQuestionLocked(comp, q.dayNumber)) throw new AppError("QUESTION_LOCKED");
-  if (input.dayNumber !== undefined && input.dayNumber !== q.dayNumber) {
-    assertDayInRange(comp, input.dayNumber);
-    if (isQuestionLocked(comp, input.dayNumber)) throw new AppError("QUESTION_LOCKED", "The target day has already opened.");
+  if (!canEditQuestion(comp, q.dayNumber)) throw new AppError("QUESTION_LOCKED");
+  const moving = input.dayNumber !== undefined && input.dayNumber !== q.dayNumber;
+  if (moving) {
+    if (isQuestionLocked(comp, q.dayNumber)) {
+      throw new AppError("QUESTION_LOCKED", "Today's question has already opened and cannot be moved to another day.");
+    }
+    assertDayInRange(comp, input.dayNumber!);
+    if (isQuestionLocked(comp, input.dayNumber!)) throw new AppError("QUESTION_LOCKED", "The target day has already opened.");
   }
   const options = input.options ?? q.options;
   const keyChanged = input.correctOptionIds !== undefined || input.correctOptionId !== undefined;
+  const oldIds = correctIdsOf(q) as OptionId[];
   // Re-validate the key whenever options or the key change (e.g. an option was removed).
-  const key = answerKey(options, keyChanged ? input : { correctOptionIds: correctIdsOf(q) as OptionId[] });
+  const key = answerKey(options, keyChanged ? input : { correctOptionIds: oldIds });
+  const keyActuallyChanged = key.correctOptionIds.join() !== [...oldIds].sort().join();
+  const newPoints = input.points !== undefined ? input.points : q.points;
+  const pointsChanged = newPoints !== q.points;
 
   const $set: Record<string, unknown> = { ...input, ...key, updatedBy: actor.userId };
-  const moving = input.dayNumber !== undefined && input.dayNumber !== q.dayNumber;
   if (input.dayNumber !== undefined) $set.scheduledDate = getDayWindow(comp, input.dayNumber).opensAt;
   if (moving) $set.variant = await nextVariant(comp._id, input.dayNumber!);
+
+  let rescoreResult = { affectedAnswers: 0, affectedUsers: [] as Types.ObjectId[] };
   try {
-    await Question.updateOne({ _id: q._id }, { $set }, { runValidators: true });
+    await withTransaction(async (session) => {
+      await Question.updateOne({ _id: q._id }, { $set }, { runValidators: true, session });
+      if (input.options !== undefined) {
+        await syncStartedAttemptOptions(q._id, options.map((o) => o.id as OptionId), session);
+      }
+      if (keyActuallyChanged || pointsChanged) {
+        rescoreResult = await applyAnswerRescore(comp, q._id, key.correctOptionIds, newPoints, now(), session);
+      }
+      if (moving) await compactVariants(comp._id, q.dayNumber, session);
+    });
   } catch (e) {
     if (isDuplicateKeyError(e)) throw new AppError("CONFLICT", `Another version was just added to day ${input.dayNumber}. Please try again.`);
     throw e;
   }
-  if (moving) await compactVariants(comp._id, q.dayNumber);
-  await recordAudit({ adminId: actor.userId, action: "QUESTION_UPDATED", targetType: "Question", targetId: q._id, metadata: { changed: Object.keys(input) }, meta: actor.meta });
+
+  if (rescoreResult.affectedUsers.length) {
+    await runWithConcurrency(rescoreResult.affectedUsers, 16, (userId) => recalculateParticipantStats(comp, userId));
+  }
+  await recordAudit({
+    adminId: actor.userId,
+    action: "QUESTION_UPDATED",
+    targetType: "Question",
+    targetId: q._id,
+    metadata: {
+      changed: Object.keys(input),
+      ...(rescoreResult.affectedAnswers ? { rescoredAnswers: rescoreResult.affectedAnswers } : {}),
+    },
+    meta: actor.meta,
+  });
   return getQuestion(id);
 }
 
@@ -234,7 +323,7 @@ export async function setQuestionStatus(id: string, status: "DRAFT" | "PUBLISHED
   await connectDb();
   const q = await getQuestion(id);
   const comp = await getCompetitionById(q.competitionId);
-  if (isQuestionLocked(comp, q.dayNumber)) throw new AppError("QUESTION_LOCKED");
+  if (!canEditQuestion(comp, q.dayNumber)) throw new AppError("QUESTION_LOCKED");
   if (status === "DRAFT" && comp.status !== "DRAFT") {
     throw new AppError("COMPETITION_LOCKED", "Questions of a published competition can't be unpublished. Unpublish the competition first.");
   }
@@ -247,7 +336,7 @@ export async function publishAllDraftQuestions(competitionId: string, actor: Act
   await connectDb();
   const comp = await getCompetitionById(competitionId);
   const drafts = await Question.find({ competitionId: comp._id, status: "DRAFT" }).select("dayNumber").lean();
-  const eligible = drafts.filter((d) => !isQuestionLocked(comp, d.dayNumber)).map((d) => d._id);
+  const eligible = drafts.filter((d) => canEditQuestion(comp, d.dayNumber)).map((d) => d._id);
   await Question.updateMany({ _id: { $in: eligible } }, { $set: { status: "PUBLISHED", updatedBy: actor.userId } });
   await recordAudit({ adminId: actor.userId, action: "QUESTION_PUBLISHED", targetType: "Competition", targetId: comp._id, metadata: { count: eligible.length, bulk: true }, meta: actor.meta });
   return { published: eligible.length };
@@ -348,6 +437,13 @@ export async function importQuestionsCsv(params: {
 
   const existing = await Question.find({ competitionId: comp._id }).select("dayNumber").lean();
   const existingDays = new Set(existing.map((q) => q.dayNumber));
+  const [answeredDaysRaw, attemptDaysRaw] = params.overwrite
+    ? await Promise.all([
+        DailyAnswer.distinct("dayNumber", { competitionId: comp._id }),
+        QuizAttempt.distinct("dayNumber", { competitionId: comp._id }),
+      ])
+    : [[], []];
+  const activeRecordDays = new Set<number>([...answeredDaysRaw, ...attemptDaysRaw]);
   const rowsPerDay = new Map<number, number>();
   const errors: ImportRowError[] = [];
   const valid: { row: number; data: z.infer<typeof csvQuestionRowSchema>; options: { id: OptionId; text: string }[] }[] = [];
@@ -366,7 +462,10 @@ export async function importQuestionsCsv(params: {
       rowsPerDay.set(d.dayNumber, sameDay);
       if (sameDay > MAX_VARIANTS_PER_DAY) rowErrors.push(`dayNumber: day ${d.dayNumber} has more than ${MAX_VARIANTS_PER_DAY} versions in this file`);
       if (existingDays.has(d.dayNumber) && !params.overwrite) rowErrors.push(`dayNumber: day ${d.dayNumber} already has a question (tick "Overwrite" to replace it)`);
-      if (d.dayNumber <= comp.durationDays && isQuestionLocked(comp, d.dayNumber)) rowErrors.push(`dayNumber: day ${d.dayNumber} has already opened`);
+      if (d.dayNumber <= comp.durationDays && !canEditQuestion(comp, d.dayNumber)) rowErrors.push(`dayNumber: day ${d.dayNumber} has already closed`);
+      else if (params.overwrite && existingDays.has(d.dayNumber) && activeRecordDays.has(d.dayNumber)) {
+        rowErrors.push(`dayNumber: day ${d.dayNumber} already has participant answers or attempts — edit it directly instead of overwriting`);
+      }
       // Options fill left to right: A and B are required, C–F optional but without gaps.
       const raw = [d.optionA, d.optionB, d.optionC, d.optionD, d.optionE, d.optionF];
       const lastFilled = raw.reduce((last, t, i) => (t ? i : last), -1);
@@ -460,27 +559,12 @@ export async function issueCorrection(
   const sameKey = newKey.correctOptionIds.join() === [...oldIds].sort().join();
   if (sameKey && newPoints === q.points) throw new AppError("VALIDATION_ERROR", "The correction doesn't change anything.");
 
-  const answers = await DailyAnswer.find({ questionId: q._id, status: "ANSWERED" }).select("_id userId selectedOptionId selectedOptionIds").lean();
-  const affectedUsers = [...new Set(answers.map((a) => String(a.userId)))].map((id) => new Types.ObjectId(id));
+  let rescoreResult = { affectedAnswers: 0, affectedUsers: [] as Types.ObjectId[] };
 
   await withTransaction(async (session) => {
     await Question.updateOne({ _id: q._id }, { $set: { ...newKey, points: newPoints, updatedBy: actor.userId } }, { session });
     const t = now();
-    if (answers.length) {
-      await DailyAnswer.bulkWrite(
-        answers.map((a) => {
-          const { isCorrect, score } = scoreAnswer({
-            selectedOptionId: a.selectedOptionId,
-            selectedOptionIds: a.selectedOptionIds,
-            correctOptionIds: newKey.correctOptionIds,
-            questionPoints: newPoints,
-            config: comp.scoring,
-          });
-          return { updateOne: { filter: { _id: a._id }, update: { $set: { isCorrect, score, correctedAt: t } } } };
-        }),
-        { session },
-      );
-    }
+    rescoreResult = await applyAnswerRescore(comp, q._id, newKey.correctOptionIds, newPoints, t, session);
     await AnswerCorrection.create(
       [
         {
@@ -491,8 +575,8 @@ export async function issueCorrection(
           reason: input.reason,
           oldValue: { correctOptionId: q.correctOptionId, correctOptionIds: oldIds, points: q.points },
           newValue: { ...newKey, points: newPoints },
-          affectedAnswers: answers.length,
-          affectedParticipants: affectedUsers.length,
+          affectedAnswers: rescoreResult.affectedAnswers,
+          affectedParticipants: rescoreResult.affectedUsers.length,
         },
       ],
       { session },
@@ -508,7 +592,7 @@ export async function issueCorrection(
           dayNumber: q.dayNumber,
           old: { correctOptionIds: oldIds, points: q.points },
           new: { correctOptionIds: newKey.correctOptionIds, points: newPoints },
-          affectedAnswers: answers.length,
+          affectedAnswers: rescoreResult.affectedAnswers,
         },
         meta: actor.meta,
       },
@@ -516,10 +600,10 @@ export async function issueCorrection(
     );
   });
 
-  await runWithConcurrency(affectedUsers, 16, (userId) => recalculateParticipantStats(comp, userId));
+  await runWithConcurrency(rescoreResult.affectedUsers, 16, (userId) => recalculateParticipantStats(comp, userId));
   // Final ranks must reflect the correction.
   if (comp.finalizedAt && clockFor(comp).phase === "ENDED") await finalizeCompetition(comp._id);
-  return { affectedAnswers: answers.length, affectedParticipants: affectedUsers.length };
+  return { affectedAnswers: rescoreResult.affectedAnswers, affectedParticipants: rescoreResult.affectedUsers.length };
 }
 
 export async function listCorrections(competitionId: string) {

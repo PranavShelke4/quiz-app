@@ -29,13 +29,21 @@ export default async function QuestionsPage({ searchParams }: PageProps<"/admin/
 
   const { competition: comp, questions } = await listQuestions({ competitionId: ctx.selectedId });
   const clock = clockFor(comp);
-  const lockedThroughDay = clock.phase === "ENDED" ? comp.durationDays : clock.phase === "ACTIVE" ? clock.currentDay! : 0;
+  const isRandom = (comp.questionMode ?? "DAILY") === "RANDOM";
+  const lockedThroughDay =
+    clock.phase === "ENDED"
+      ? comp.durationDays
+      : clock.phase === "ACTIVE"
+        ? isRandom
+          ? comp.durationDays
+          : Math.max(0, clock.currentDay! - 1)
+        : 0;
 
   return (
     <>
       <PageHeader
         title="Questions"
-        description="One question per day. Days that have opened are locked — use a correction to fix an answer key."
+        description="One question per day. Past days are locked — use a correction to fix a past answer key. Today's and upcoming questions can be edited directly."
         actions={
           <Suspense>
             <CompetitionPicker options={ctx.options} value={ctx.selectedId} />
@@ -51,6 +59,7 @@ export default async function QuestionsPage({ searchParams }: PageProps<"/admin/
             status: comp.status,
             durationDays: comp.durationDays,
             lockedThroughDay,
+            currentDay: clock.phase === "ACTIVE" && !isRandom ? clock.currentDay : null,
             pointsPerCorrectAnswer: comp.scoring.pointsPerCorrectAnswer,
           }}
           questions={questions.map(toAdminQuestion)}

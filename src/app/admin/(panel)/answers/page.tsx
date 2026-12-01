@@ -62,7 +62,8 @@ export default async function AdminAnswersPage({ searchParams }: PageProps<"/adm
                 <TH className="hidden md:table-cell">Correct</TH>
                 <TH>Result</TH>
                 <TH className="text-right">Score</TH>
-                <TH className="hidden lg:table-cell">Timestamp</TH>              </tr>
+                <TH className="hidden lg:table-cell">Timestamp</TH>
+              </tr>
             </THead>
             <TBody>
               {items.map((a) => (

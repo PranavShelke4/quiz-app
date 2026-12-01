@@ -149,6 +149,7 @@ export function CompetitionForm({
       ? {
           name: v.name,
           description: v.description,
+          durationDays: v.durationDays,
           holidayRule: v.holidayRule,
           customHolidays: v.customHolidays,
           questionMode: v.questionMode,
@@ -198,8 +199,9 @@ export function CompetitionForm({
       {formError && <Alert tone="danger">{formError}</Alert>}
       {started && (
         <Alert tone="info" title="This competition has started">
-          Dates, time zone, duration and scoring are locked to protect results.
-          Use a question correction if an answer key was wrong.
+          Start date, daily times, time zone and scoring are locked to protect
+          results. You can still change duration (days) to add more days, or
+          use a question correction for past days.
         </Alert>
       )}
 
@@ -279,6 +281,11 @@ export function CompetitionForm({
             id="durationDays"
             label="Duration (days)"
             error={errors.durationDays}
+            hint={
+              started
+                ? "Increase to add more days, or reduce upcoming days that haven't opened yet."
+                : undefined
+            }
           >
             <Input
               id="durationDays"
@@ -287,7 +294,6 @@ export function CompetitionForm({
               max={90}
               value={v.durationDays}
               onChange={(e) => set("durationDays", Number(e.target.value))}
-              disabled={started}
             />
           </Field>
           <Field id="timezone" label="Time zone" error={errors.timezone}>
