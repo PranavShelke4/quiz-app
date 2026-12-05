@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-/** A question's options with the correct one(s) and the participant's pick marked, plus the explanation. */
+/** A question's options with the correct one(s) and the participant's pick marked, plus the explanation if given. */
 export function AnswerReview({
   options,
   correctOptionIds,
@@ -11,7 +11,7 @@ export function AnswerReview({
   options: { id: string; text: string }[];
   correctOptionIds: readonly string[];
   selectedOptionIds: readonly string[];
-  explanation: string;
+  explanation?: string;
 }) {
   const correctTexts = options.filter((o) => correctOptionIds.includes(o.id)).map((o) => `${o.id}. ${o.text}`);
   return (

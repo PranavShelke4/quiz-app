@@ -14,13 +14,12 @@ import { pendingMakeupDays } from "@/services/attempt.service";
 import { clockFor, getCurrentCompetition } from "@/services/competition.service";
 import { questionForParticipant } from "@/services/pool.service";
 
-/** The answer key + explanation of one past day, for the participant who was given it. */
+/** The answer key of one past day, for the participant who was given it (no explanation). */
 export interface DayReviewDTO {
   dayNumber: number;
   questionText: string;
   options: { id: OptionId; text: string }[];
   correctOptionIds: OptionId[];
-  explanation: string;
   /** Empty when the participant missed the day. */
   selectedOptionIds: OptionId[];
   answered: boolean;
@@ -41,7 +40,7 @@ export function lastReviewableDay(comp: ICompetition, at: Date): number {
 }
 
 /**
- * Yesterday's question with its correct answer and explanation (null when there is nothing
+ * Yesterday's question with its correct answer (null when there is nothing
  * to show). Withheld in RANDOM mode, where another participant may still be given the same
  * bank question on a later day, and for a day this participant may still answer as a make-up.
  */
@@ -71,7 +70,6 @@ export async function getPreviousDayReview(userId: Types.ObjectId, at: Date = no
     questionText: question.questionText,
     options: question.options.map((o) => ({ id: o.id, text: o.text })),
     correctOptionIds: correctIdsOf(question) as OptionId[],
-    explanation: question.explanation,
     selectedOptionIds: answered ? (selectedIdsOf(answer) as OptionId[]) : [],
     answered,
   };
