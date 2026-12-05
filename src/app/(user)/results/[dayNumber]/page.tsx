@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, Lock, Minus, X } from "lucide-react";
+import { AnswerReview } from "@/components/quiz/answer-review";
 import { ButtonLink } from "@/components/ui/button";
 import { Badge, Card, CardContent, EmptyState } from "@/components/ui/primitives";
 import { requireUser } from "@/lib/auth/dal";
 import { isAppError } from "@/lib/errors";
-import { cn, formatDateTime } from "@/lib/utils";
+import { formatDateTime } from "@/lib/utils";
 import { getUserResults } from "@/services/leaderboard.service";
 
 export async function generateMetadata({ params }: PageProps<"/results/[dayNumber]">): Promise<Metadata> {
@@ -54,38 +55,7 @@ export default async function ResultDayPage({ params }: PageProps<"/results/[day
             <Badge>{d.difficulty.toLowerCase()}</Badge>
           </div>
           <h1 className="text-xl font-semibold leading-snug">{d.questionText}</h1>
-          <ul className="grid gap-2.5">
-            {d.options.map((o) => {
-              const isCorrect = d.correctOptionIds.includes(o.id);
-              const isMine = d.selectedOptionIds.includes(o.id);
-              return (
-                <li
-                  key={o.id}
-                  className={cn(
-                    "flex items-center gap-3 rounded-xl border px-4 py-3",
-                    isCorrect && "border-success/40 bg-success-soft",
-                    isMine && !isCorrect && "border-danger/40 bg-danger-soft",
-                  )}
-                >
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-card text-sm font-semibold">{o.id}</span>
-                  <span className="flex-1 text-sm">{o.text}</span>
-                  {isCorrect && <span className="flex items-center gap-1 text-xs font-medium text-success"><Check className="size-3.5" aria-hidden /> Correct answer</span>}
-                  {isMine && <span className="text-xs font-medium text-muted-foreground">Your answer</span>}
-                </li>
-              );
-            })}
-          </ul>
-          <div className="rounded-xl bg-muted p-4 text-sm">
-            <p className="font-medium">
-              {d.correctOptionIds.length > 1 ? `Correct answers: Options ${d.correctOptionIds.join(", ")}` : `Correct answer: Option ${d.correctOptionIds[0]}`}
-            </p>
-            {d.explanation && (
-              <p className="mt-2 text-muted-foreground">
-                <span className="font-medium text-foreground">Why: </span>
-                {d.explanation}
-              </p>
-            )}
-          </div>
+          <AnswerReview options={d.options} correctOptionIds={d.correctOptionIds} selectedOptionIds={d.selectedOptionIds} explanation={d.explanation} />
           {d.answeredAt && <p className="text-xs text-muted-foreground">Answered {formatDateTime(d.answeredAt, tz)}</p>}
         </CardContent>
       </Card>
