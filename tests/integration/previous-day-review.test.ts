@@ -13,7 +13,7 @@ async function setup() {
   return { comp, user };
 }
 
-describe("Previous day's answer + explanation on the dashboard", () => {
+describe("Previous day's correct answer on the dashboard", () => {
   it("is shown from the next calendar day, with the participant's own pick", async () => {
     const { comp, user } = await setup();
     setNow(dayMiddle(comp, 1));
@@ -31,8 +31,8 @@ describe("Previous day's answer + explanation on the dashboard", () => {
       correctOptionIds: [correctFor(1)],
       selectedOptionIds: [wrongFor(1)],
       answered: true,
-      explanation: `Because ${correctFor(1)} is right on day 1.`,
     });
+    expect(review).not.toHaveProperty("explanation");
   });
 
   it("shows the answer for a missed day too", async () => {

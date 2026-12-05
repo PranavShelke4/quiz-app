@@ -125,7 +125,7 @@ export default async function DashboardPage() {
               <BookOpenCheck className="size-5" aria-hidden /> Day {review.dayNumber} answer
             </CardTitle>
             <CardDescription>
-              {review.answered ? "Here's the correct answer to the last question, and why." : "You missed this day. Here's the correct answer, and why."}
+              {review.answered ? "Here's the correct answer to the last question." : "You missed this day. Here's the correct answer."}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -134,7 +134,6 @@ export default async function DashboardPage() {
               options={review.options}
               correctOptionIds={review.correctOptionIds}
               selectedOptionIds={review.selectedOptionIds}
-              explanation={review.explanation}
             />
           </CardContent>
         </Card>
