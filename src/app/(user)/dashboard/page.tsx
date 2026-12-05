@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import { ArrowRight, CalendarCheck, CalendarX, CheckCircle2, Flame, Lock, Trophy } from "lucide-react";
+import { ArrowRight, BookOpenCheck, CalendarCheck, CalendarX, CheckCircle2, Flame, Lock, Trophy } from "lucide-react";
 import { Countdown } from "@/components/countdown";
 import { NotificationsPanel } from "@/components/notifications-panel";
+import { AnswerReview } from "@/components/quiz/answer-review";
 import { JoinButton } from "@/components/quiz/join-button";
 import { ProgressCalendar } from "@/components/quiz/progress-calendar";
 import { ButtonLink } from "@/components/ui/button";
@@ -9,12 +10,13 @@ import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Empty
 import { requireUser } from "@/lib/auth/dal";
 import { formatDate, plural } from "@/lib/utils";
 import { getQuizState } from "@/services/quiz.service";
+import { getPreviousDayReview } from "@/services/review.service";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
   const auth = await requireUser("/dashboard");
-  const state = await getQuizState(auth.userId);
+  const [state, review] = await Promise.all([getQuizState(auth.userId), getPreviousDayReview(auth.userId)]);
   const c = state.competition;
   const firstName = auth.user.name.split(" ")[0];
 
@@ -116,6 +118,28 @@ export default async function DashboardPage() {
         </Card>
       </div>
 
+      {review && !c.leaderboardRevealed && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <BookOpenCheck className="size-5" aria-hidden /> Day {review.dayNumber} answer
+            </CardTitle>
+            <CardDescription>
+              {review.answered ? "Here's the correct answer to the last question, and why." : "You missed this day. Here's the correct answer, and why."}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="font-medium leading-snug">{review.questionText}</p>
+            <AnswerReview
+              options={review.options}
+              correctOptionIds={review.correctOptionIds}
+              selectedOptionIds={review.selectedOptionIds}
+              explanation={review.explanation}
+            />
+          </CardContent>
+        </Card>
+      )}
+
       {p && (
         <>
           <section aria-labelledby="participation" className="space-y-3">
@@ -130,7 +154,7 @@ export default async function DashboardPage() {
           <Card>
             <CardHeader>
               <CardTitle>Your {c.durationDays}-day journey</CardTitle>
-              <CardDescription>Participation only. Correct answers stay hidden until results are revealed.</CardDescription>
+              <CardDescription>Participation only. Scores and ranks stay hidden until results are revealed.</CardDescription>
             </CardHeader>
             <CardContent>
               <ProgressCalendar days={p.days} />

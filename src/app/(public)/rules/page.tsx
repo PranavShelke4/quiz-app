@@ -96,7 +96,8 @@ export default async function RulesPage() {
           </ul>
           <p>
             Your score, correct answers and rank stay hidden while the competition runs. You&apos;ll only see how many days you&apos;ve answered, missed, and your
-            streak. When the competition ends the final leaderboard, correct answers and explanations are revealed.
+            streak. Each question&apos;s correct answer and explanation appear on your dashboard the day after it closes. When the competition ends the final
+            leaderboard and your full results are revealed.
           </p>
           <div>
             <p className="font-medium">Ranking</p>
