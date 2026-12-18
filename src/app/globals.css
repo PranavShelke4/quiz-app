@@ -1,8 +1,7 @@
 @import "tailwindcss";
 
 /*
- * Design tokens (light theme only), built on the ICICI Bank palette. Like the logo,
- * red and orange lead and navy supports:
+ * Design tokens (light theme only). Red and orange lead and navy supports:
  *   red    #AE282E  primary: buttons, links, active items, focus (white text on it: 6.6:1)
  *   orange #F06321  highlights: badges, progress, timer, icons. Not for small white text (3.1:1).
  *   navy   #004A7F  headings and navy bands (footer, sign-in panel), like the wordmark

@@ -7,8 +7,8 @@ export interface BrandLogoSources {
 }
 
 /**
- * Brand lockup. Light backgrounds: the "i" mark + app name, with "ICICI Bank" underneath.
- * Navy backgrounds (tone="inverse"): the white "ICICI Bank" wordmark + app name.
+ * Brand lockup: a logo (or the trophy mark when none is set) + the app name.
+ * Navy backgrounds (tone="inverse"): the white wordmark + app name, when one is set.
  * Presentational only; the server resolves the logo files with brandLogos().
  */
 export function BrandMark({
@@ -28,7 +28,7 @@ export function BrandMark({
   if (tone === "inverse" && logos.wordmarkLight) {
     return (
       <span className={cn("flex items-center gap-3", className)}>
-        <img src={logos.wordmarkLight} alt="ICICI Bank" width={512} height={98} className="h-7 w-auto sm:h-8" />
+        <img src={logos.wordmarkLight} alt="" width={512} height={98} className="h-7 w-auto sm:h-8" />
         <span className="border-l border-white/30 pl-3 font-semibold tracking-tight text-white">{appName}</span>
       </span>
     );
@@ -45,10 +45,7 @@ export function BrandMark({
           <Trophy className="size-4" />
         </span>
       )}
-      <span className="flex flex-col leading-tight">
-        <span className={cn("font-semibold tracking-tight", tone === "inverse" ? "text-white" : "text-brand-navy")}>{appName}</span>
-        {logos.mark && <span className={cn("text-[11px] font-medium", tone === "inverse" ? "text-white/70" : "text-muted-foreground")}>ICICI Bank</span>}
-      </span>
+      <span className={cn("font-semibold tracking-tight", tone === "inverse" ? "text-white" : "text-brand-navy")}>{appName}</span>
     </span>
   );
   /* eslint-enable @next/next/no-img-element */

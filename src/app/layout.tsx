@@ -15,6 +15,8 @@ export const metadata: Metadata = {
   description:
     "A daily quiz competition: one question every day, one answer, results hidden until the final leaderboard is revealed.",
   applicationName: SITE_NAME,
+  // Internal app: no page should appear in search results.
+  robots: { index: false, follow: false },
   openGraph: {
     type: "website",
     siteName: SITE_NAME,

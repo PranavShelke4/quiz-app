@@ -15,8 +15,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || "",
-      icon: "/brand/icicibank-com-brandmark.png",
-      badge: "/brand/icicibank-com-brandmark.png",
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
       data: { url },
       tag: data.tag || undefined,
     }),
