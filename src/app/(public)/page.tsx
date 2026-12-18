@@ -10,7 +10,7 @@ import { getCurrentCompetition, toPublicCompetition, type PublicCompetitionDTO }
 
 export const metadata: Metadata = {
   title: { absolute: "Daily Quiz: one question a day, one champion" },
-  description: "The daily quiz for ICICI Bank colleagues. One question every day, one answer, and a leaderboard revealed at the finish.",
+  description: "The daily quiz for colleagues. One question every day, one answer, and a leaderboard revealed at the finish.",
   alternates: { canonical: "/" },
 };
 
@@ -124,12 +124,12 @@ export default async function LandingPage() {
       {/* Hero */}
       <section className="mx-auto grid max-w-6xl gap-10 px-4 pb-14 pt-10 sm:px-6 md:pt-16 lg:grid-cols-[1.15fr_1fr] lg:items-center lg:gap-14 lg:pb-20">
         <div className="space-y-6">
-          <Badge tone="accent">For ICICI Bank colleagues</Badge>
+          <Badge tone="accent">For colleagues only</Badge>
           <h1 className="text-4xl font-semibold leading-[1.1] tracking-tight text-balance text-brand-navy sm:text-5xl lg:text-[3.4rem]">
             One question a day. <span className="text-brand">One champion.</span>
           </h1>
           <p className="max-w-xl text-lg leading-relaxed text-muted-foreground text-pretty">
-            {c?.description || "A daily quiz for ICICI Bank colleagues. Answer before it closes and compete for your track."}
+            {c?.description || "A daily quiz for colleagues. Answer before it closes and compete for your track."}
           </p>
           <div className="flex flex-wrap gap-3">
             <ButtonLink href={cta.href} size="lg" className="active:translate-y-px">

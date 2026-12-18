@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { CalendarCheck2, ShieldCheck, Trophy } from "lucide-react";
 import { Logo } from "@/components/site-header";
 
-export const metadata: Metadata = { robots: { index: false, follow: true } };
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 const POINTS = [
   { icon: CalendarCheck2, text: "A new question every day" },
@@ -32,7 +32,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
             ))}
           </ul>
         </div>
-        <p className="text-xs text-white/55">For ICICI Bank colleagues only.</p>
+        <p className="text-xs text-white/55">For colleagues only.</p>
       </aside>
 
       <div className="flex min-h-dvh flex-col">

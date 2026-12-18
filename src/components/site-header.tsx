@@ -62,7 +62,7 @@ export function SiteFooter() {
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-10 sm:grid-cols-[1fr_auto] sm:items-end sm:px-6">
         <div className="space-y-2">
           <Logo tone="inverse" />
-          <p className="max-w-sm text-sm text-white/75">An internal quiz for ICICI Bank colleagues. One question a day, results revealed at the end.</p>
+          <p className="max-w-sm text-sm text-white/75">An internal quiz for colleagues. One question a day, results revealed at the end.</p>
         </div>
         <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
           <Link href="/rules" className="text-white/85 hover:text-white hover:underline">Rules</Link>
